@@ -6,3 +6,4 @@ from . import test_dashboard_ui
 from . import test_relay
 from . import test_access
 from . import test_reports
+from . import test_multi_device

@@ -1,0 +1,19 @@
+// Planification > onglet Journal : 10 lignes visibles, le reste au défilement.
+.o_pt_clone_log_list .o_list_renderer {
+    $pt-row-height: 2.15rem;
+    $pt-header-height: 2.4rem;
+
+    max-height: calc(#{$pt-header-height} + 10 * #{$pt-row-height});
+    overflow-y: auto;
+
+    .o_list_table thead th {
+        background-color: $o-view-background-color;
+        position: sticky;
+        top: 0;
+        z-index: 2;
+    }
+
+    .o_data_row .o_data_cell {
+        white-space: nowrap;
+    }
+}

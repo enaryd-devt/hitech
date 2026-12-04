@@ -1,0 +1,2 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_primetech_partner_situation_wizard,primetech.partner.situation.wizard,model_primetech_partner_situation_wizard,account.group_account_readonly,1,1,1,1

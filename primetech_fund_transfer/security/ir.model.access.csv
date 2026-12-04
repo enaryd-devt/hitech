@@ -1,0 +1,5 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_primetech_fund_transfer_readonly,primetech.fund.transfer accounting readonly,model_primetech_fund_transfer,account.group_account_readonly,1,0,0,0
+access_primetech_fund_transfer_user,primetech.fund.transfer accountant,model_primetech_fund_transfer,account.group_account_user,1,1,1,0
+access_primetech_fund_transfer_manager,primetech.fund.transfer manager,model_primetech_fund_transfer,account.group_account_manager,1,1,1,1
+access_primetech_fund_transfer_report_wizard,primetech.fund.transfer.report.wizard,model_primetech_fund_transfer_report_wizard,account.group_account_readonly,1,1,1,1

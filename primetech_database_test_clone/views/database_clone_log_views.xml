@@ -196,8 +196,8 @@
                     </group>
                     <notebook>
                         <page string="Journal">
-                            <field name="log_ids" readonly="1">
-                                <list create="0" delete="0" decoration-success="state == 'done'" decoration-danger="state == 'failed'" decoration-warning="state == 'running'">
+                            <field name="log_ids" readonly="1" class="o_pt_clone_log_list">
+                                <list create="0" delete="0" limit="500" decoration-success="state == 'done'" decoration-danger="state == 'failed'" decoration-warning="state == 'running'">
                                     <field name="create_date"/>
                                     <field name="trigger"/>
                                     <field name="do_backup" optional="show"/>

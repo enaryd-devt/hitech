@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_primetech_partner_situation_wizard_form" model="ir.ui.view">
+        <field name="name">primetech.partner.situation.wizard.form</field>
+        <field name="model">primetech.partner.situation.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Situation des partenaires">
+                <p class="text-muted">Soldes, débits, crédits et détail des opérations (ventes, achats, règlements) de chaque partenaire sur la période.</p>
+                <group>
+                    <group>
+                        <field name="date_from"/>
+                        <field name="date_to"/>
+                        <field name="partner_type" widget="radio"/>
+                        <field name="sort_by"/>
+                    </group>
+                    <group>
+                        <field name="scope" widget="radio"/>
+                        <field name="partner_ids" widget="many2many_tags" options="{'no_create': True}" placeholder="Tous les partenaires"/>
+                        <field name="account_ids" widget="many2many_tags" options="{'no_create': True}" placeholder="Tous les comptes clients / fournisseurs"/>
+                    </group>
+                </group>
+                <footer>
+                    <button name="action_preview" type="object" string="Aperçu avant impression" class="btn-secondary" icon="fa-eye"/>
+                    <button name="action_print" type="object" string="Imprimer" class="btn-primary" icon="fa-print"/>
+                    <button string="Annuler" special="cancel" class="btn-link"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_primetech_partner_situation_wizard" model="ir.actions.act_window">
+        <field name="name">Situation des partenaires</field>
+        <field name="res_model">primetech.partner.situation.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <!-- Facturation > Comptabilité : mêmes droits que ce menu. -->
+    <menuitem id="menu_primetech_partner_situation" name="Situation des partenaires"
+              parent="account.menu_finance_entries" action="action_primetech_partner_situation_wizard"
+              groups="account.group_account_readonly" sequence="90"/>
+</odoo>

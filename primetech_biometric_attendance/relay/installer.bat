@@ -32,12 +32,7 @@ echo  2/4 Verification (si une pointeuse est deja configuree)...
 
 echo.
 echo  3/4 Creation de la tache planifiee "PrimeTech Pointeuse" (demarrage du PC)...
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$action = New-ScheduledTaskAction -Execute '%PROGRAMME%' -Argument '--service' -WorkingDirectory '%DOSSIER%';" ^
-  "$triggers = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -AtLogOn));" ^
-  "$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew;" ^
-  "$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest;" ^
-  "Register-ScheduledTask -TaskName 'PrimeTech Pointeuse' -Action $action -Trigger $triggers -Settings $settings -Principal $principal -Force | Out-Null"
+start "" /wait "%PROGRAMME%" --install-autostart
 if errorlevel 1 (
     echo  Impossible de creer la tache planifiee.
     pause

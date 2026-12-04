@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Même accès que le menu Comptabilité (account.menu_finance_entries). -->
+    <menuitem id="menu_primetech_fund_transfer_root" name="Transferts de fonds" parent="account.menu_finance"
+              sequence="4" groups="account.group_account_readonly"/>
+
+    <menuitem id="menu_primetech_fund_transfer" name="Transferts" parent="menu_primetech_fund_transfer_root"
+              action="action_primetech_fund_transfer" sequence="10"/>
+
+    <menuitem id="menu_primetech_fund_transfer_reports" name="Rapports" parent="menu_primetech_fund_transfer_root"
+              sequence="20"/>
+
+    <menuitem id="menu_primetech_fund_transfer_analysis" name="Analyse des transferts"
+              parent="menu_primetech_fund_transfer_reports" action="action_primetech_fund_transfer_analysis" sequence="10"/>
+
+    <menuitem id="menu_primetech_fund_transfer_report_wizard" name="Rapport imprimable"
+              parent="menu_primetech_fund_transfer_reports" action="action_primetech_fund_transfer_report_wizard" sequence="20"/>
+</odoo>

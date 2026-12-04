@@ -64,6 +64,7 @@
                     <button name="action_set_timezone" string="Régler l’heure" type="object" icon="fa-clock-o" groups="hr_attendance.group_hr_attendance_manager" confirm="Régler l’horloge de la pointeuse sur l’heure actuelle de son fuseau horaire ?"/>
                     <button name="action_import_users" string="Importer les utilisateurs" type="object" icon="fa-download" groups="hr_attendance.group_hr_attendance_manager" invisible="connection_mode == 'relay'"/>
                     <button name="action_synchronize_users" string="Envoyer les utilisateurs" type="object" icon="fa-upload" groups="hr_attendance.group_hr_attendance_manager" confirm="Envoyer tous les utilisateurs associés vers la pointeuse ?"/>
+                    <button name="action_pull_fingerprints" string="Récupérer les empreintes" type="object" icon="fa-hand-pointer-o" groups="hr_attendance.group_hr_attendance_manager" confirm="Lire les empreintes enregistrées sur cette pointeuse, les conserver dans Odoo et les envoyer aux autres pointeuses des mêmes employés ?"/>
                 </header>
                 <sheet>
                     <div class="oe_button_box" name="button_box">

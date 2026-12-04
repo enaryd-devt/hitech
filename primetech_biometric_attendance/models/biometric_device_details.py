@@ -482,6 +482,7 @@ class BiometricDeviceDetails(models.Model):
                 'privilege': int(device_user.privilege or 0),
                 'password': device_user.password or '',
                 'card': int(device_user.card or 0) if str(device_user.card or '0').isdigit() else 0,
+                'fingers': device_user.employee_id.sudo().biometric_fingerprint_ids._relay_payload(),
             })
         queue.append(item)
         device.relay_user_queue = json.dumps(queue)
@@ -523,6 +524,10 @@ class BiometricDeviceDetails(models.Model):
                             raise
                         time.sleep(2)  # another session may be holding the device
                 assigned_user = self._find_terminal_user(conn, device_user.device_user_id)
+                fingerprints = device_user.employee_id.sudo().biometric_fingerprint_ids
+                if assigned_user and fingerprints:
+                    # Templates enrolled on another device, written with this device's UID.
+                    conn.save_user_template(assigned_user, fingerprints._zk_fingers(assigned_user.uid))
             except Exception as error:
                 device_user.write({'sync_state': 'error', 'sync_message': str(error)[:500],
                                    'last_synced_at': fields.Datetime.now()})
@@ -941,6 +946,9 @@ class BiometricDeviceDetails(models.Model):
             if result.get('command') in ('push_user', 'remove_user'):
                 self._apply_relay_user_result(result)
                 continue
+            if result.get('command') == 'pull_fingers':
+                self._apply_relay_fingers_result(result)
+                continue
             operation = {'set_time': 'time', 'clear_attendance': 'clear',
                          'restart': 'restart'}.get(result.get('command'))
             if operation:
@@ -979,6 +987,114 @@ class BiometricDeviceDetails(models.Model):
         }
 
     RELAY_USER_MAX_ATTEMPTS = 10
+
+    # ------------------------------------------------------------------
+    # Fingerprints: one employee, several devices
+    # ------------------------------------------------------------------
+    def _queue_relay_pull_fingers(self, user_ids=None):
+        """Ask the gateway to read fingerprints (all users when ``user_ids`` is empty)."""
+        self.ensure_one()
+        device = self.sudo()
+        queue = json.loads(device.relay_user_queue or '[]')
+        previous = next((item for item in queue if item.get('name') == 'pull_fingers'), None)
+        wanted = sorted({str(user_id) for user_id in user_ids or []})
+        if previous:
+            queue.remove(previous)
+            # An earlier request for all users covers this one.
+            wanted = [] if not previous.get('user_ids') or not wanted else sorted(
+                set(previous['user_ids']) | set(wanted))
+        queue.append({'name': 'pull_fingers', 'ref': 'fingers', 'user_ids': wanted})
+        device.relay_user_queue = json.dumps(queue)
+
+    def _fetch_fingerprints(self, user_ids=None):
+        """Read the fingerprints of the device (some users or all) into Odoo.
+
+        Direct connection: done now, returns the number of templates stored.
+        Gateway: queued, returns None (stored at its next synchronisation).
+        """
+        self.ensure_one()
+        if self.connection_mode == 'relay':
+            self._queue_relay_pull_fingers(user_ids)
+            return None
+        wanted = {str(user_id) for user_id in user_ids or []}
+        with self._device_session() as conn:
+            users = {user.uid: str(user.user_id) for user in conn.get_users()}
+            entries = []
+            for template in conn.get_templates() or []:
+                user_id = users.get(template.uid)
+                if user_id and (not wanted or user_id in wanted):
+                    entries.append({'user_id': user_id, 'fid': template.fid, 'valid': template.valid,
+                                    'template': template.template.hex()})
+        return self._store_fingerprints(entries)
+
+    def _store_fingerprints(self, entries, propagate=True):
+        """Save templates read on this device, then send them to the other
+        devices where the same employees have an account."""
+        self.ensure_one()
+        Fingerprint = self.env['biometric.fingerprint'].sudo()
+        accounts = {mapping.device_user_id: mapping.employee_id
+                    for mapping in self.sudo().with_context(active_test=False).device_user_ids
+                    if mapping.employee_id}
+        changed = self.env['hr.employee']
+        stored = 0
+        for entry in entries:
+            employee = accounts.get(str(entry.get('user_id'))) or self._match_employee(
+                str(entry.get('user_id')), False)
+            if not employee or not entry.get('template'):
+                continue
+            values = {'template': entry['template'], 'valid': int(entry.get('valid') or 1),
+                      'source_device_id': self.id, 'captured_at': fields.Datetime.now()}
+            existing = Fingerprint.search([('employee_id', '=', employee.id),
+                                           ('finger_index', '=', int(entry['fid']))], limit=1)
+            if existing:
+                if existing.template == entry['template']:
+                    continue
+                existing.write(values)
+            else:
+                Fingerprint.create(dict(values, employee_id=employee.id, finger_index=int(entry['fid'])))
+            stored += 1
+            changed |= employee
+        if propagate and changed:
+            self._propagate_fingerprints(changed)
+        return stored
+
+    def _propagate_fingerprints(self, employees):
+        """Send the employees' fingerprints to their accounts on the other devices."""
+        targets = self.env['biometric.device.user'].sudo().search([
+            ('employee_id', 'in', employees.ids), ('device_id', '!=', self.id), ('active', '=', True)])
+        for device_user in targets:
+            try:
+                device_user.device_id._push_device_user(device_user)
+            except Exception as error:  # unreachable device: keep going with the others
+                _logger.warning('Empreintes de %s non envoyées vers %s : %s',
+                                device_user.employee_id.name, device_user.device_id.name, error)
+
+    def _apply_relay_fingers_result(self, result):
+        if not result.get('ok'):
+            message = result.get('message') or _('échec')
+            if 'Commande inconnue' in message:
+                message = _("La passerelle installée est trop ancienne pour lire les empreintes : "
+                            "téléchargez et installez la nouvelle version.")
+            self._log('fingerprints', state='error', message=_('Lecture des empreintes : %s', message))
+            return
+        stored = self._store_fingerprints(result.get('fingers') or [])
+        self._log('fingerprints', state='success', message=_(
+            'Passerelle : %(read)s empreinte(s) lue(s), %(stored)s nouvelle(s) ou modifiée(s) enregistrée(s).',
+            read=len(result.get('fingers') or []), stored=stored))
+
+    def action_pull_fingerprints(self):
+        for device in self:
+            stored = device._fetch_fingerprints()
+            if stored is not None:
+                device._log('fingerprints', state='success', message=_(
+                    '%s empreinte(s) nouvelle(s) ou modifiée(s) enregistrée(s) dans Odoo.', stored))
+        if all(device.connection_mode == 'relay' for device in self):
+            message = _("Lecture des empreintes transmise à la passerelle : elles seront enregistrées "
+                        "à sa prochaine synchronisation, puis envoyées aux autres pointeuses des employés.")
+        else:
+            message = _("Empreintes enregistrées et envoyées aux autres pointeuses des employés concernés.")
+        return {'type': 'ir.actions.client', 'tag': 'display_notification',
+                'params': {'message': message, 'type': 'success', 'sticky': False}}
 
     def _apply_relay_user_result(self, result):
         """Record on the device user the outcome of a push/remove run by the gateway."""

@@ -39,11 +39,6 @@
             </div>
         </xpath>
 
-        <xpath expr="//section[@data-scroll-key='secondary-analysis']/article[4]/t[@t-foreach='state.banks']" position="replace">
-            <div class="pt-eb-card-list-scroll pt-eb-banks-scroll">
-                <t t-foreach="state.banks" t-as="bank" t-key="bank.id"><div class="pt-eb-bank" t-on-click="() => this.openAction(bank.action)"><span><i class="fa fa-bank"/> <t t-esc="bank.name"/></span><strong><t t-esc="format(bank.balance, 'FCFA')"/></strong></div></t>
-            </div>
-        </xpath>
 
         <xpath expr="//section[@data-scroll-key='secondary-analysis']/article[contains(@class, 'stock')]" position="replace"/>
     </t>

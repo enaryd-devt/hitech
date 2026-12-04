@@ -23,6 +23,7 @@ from . import res_company
 from . import res_config_settings
 from . import biometric_device_details
 from . import biometric_device_user
+from . import biometric_fingerprint
 from . import biometric_sync_log
 from . import biometric_attendance_schedule
 from . import zk_machine_attendance

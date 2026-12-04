@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_report_primetech_fund_transfer" model="ir.actions.report">
+        <field name="name">Ordre de transfert</field>
+        <field name="model">primetech.fund.transfer</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">primetech_fund_transfer.report_fund_transfer_order</field>
+        <field name="report_file">primetech_fund_transfer.report_fund_transfer_order</field>
+        <field name="print_report_name">'Ordre de transfert - %s' % object.name</field>
+        <field name="binding_model_id" ref="model_primetech_fund_transfer"/>
+        <field name="binding_type">report</field>
+    </record>
+
+    <record id="action_report_primetech_fund_transfer_period" model="ir.actions.report">
+        <field name="name">Rapport des transferts de fonds</field>
+        <field name="model">primetech.fund.transfer.report.wizard</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">primetech_fund_transfer.report_fund_transfer_period</field>
+        <field name="report_file">primetech_fund_transfer.report_fund_transfer_period</field>
+        <field name="print_report_name">'Rapport des transferts de fonds'</field>
+        <field name="paperformat_id" ref="base.paperformat_euro"/>
+    </record>
+</odoo>

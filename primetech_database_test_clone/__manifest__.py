@@ -2,7 +2,7 @@
 {
     "name": "Primetech - Sauvegarde et base de test",
     "summary": "Sauvegarde planifiée et copie sécurisée de la base de production",
-    "version": "18.0.1.5.0",
+    "version": "18.0.1.6.0",
     "description": """
         <h2>Manuel d'utilisation</h2>
         <ol>
@@ -34,6 +34,7 @@
         "web.assets_backend": [
             "primetech_database_test_clone/static/src/js/auto_refresh.js",
             "primetech_database_test_clone/static/src/xml/auto_refresh.xml",
+            "primetech_database_test_clone/static/src/scss/clone_log_list.scss",
         ],
     },
     "installable": True,

@@ -31,6 +31,15 @@ class HrEmployee(models.Model):
     biometric_device_user_ids = fields.One2many(
         'biometric.device.user', 'employee_id', string='Comptes sur les pointeuses',
         groups='hr_attendance.group_hr_attendance_manager')
+    biometric_fingerprint_ids = fields.One2many(
+        'biometric.fingerprint', 'employee_id', string='Empreintes digitales',
+        groups='hr_attendance.group_hr_attendance_manager')
+    biometric_fingerprint_count = fields.Integer(
+        string='Empreintes', compute='_compute_biometric_fingerprint_count',
+        groups='hr_attendance.group_hr_attendance_manager')
+    biometric_device_count = fields.Integer(
+        string='Pointeuses', compute='_compute_biometric_fingerprint_count',
+        groups='hr_attendance.group_hr_attendance_manager')
     biometric_tracked = fields.Boolean(
         string='Suivi par pointeuse', compute='_compute_biometric_tracked',
         store=True, readonly=False,
@@ -48,6 +57,21 @@ class HrEmployee(models.Model):
     biometric_day_count = fields.Integer(
         compute='_compute_biometric_day_count',
         groups='hr_attendance.group_hr_attendance_manager')
+
+    def _compute_biometric_fingerprint_count(self):
+        for employee in self:
+            employee.biometric_fingerprint_count = len(employee.sudo().biometric_fingerprint_ids)
+            employee.biometric_device_count = len(employee.sudo().biometric_device_user_ids.filtered('active').device_id)
+
+    def action_register_on_devices(self):
+        return {
+            'type': 'ir.actions.act_window',
+            'name': 'Enregistrer sur plusieurs pointeuses',
+            'res_model': 'biometric.employee.device.wizard',
+            'view_mode': 'form',
+            'target': 'new',
+            'context': {'default_employee_ids': self.ids},
+        }
 
     @api.depends('device_id_num', 'biometric_device_user_ids')
     def _compute_biometric_tracked(self):

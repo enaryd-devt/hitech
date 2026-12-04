@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="report_fund_transfer_order">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-set="company" t-value="o.company_id"/>
+                <t t-call="web.external_layout">
+                    <div class="page">
+                        <h2 class="mb-1">Ordre de transfert de fonds <span t-field="o.name"/></h2>
+                        <p class="text-muted">
+                            Date : <span t-field="o.date"/> ·
+                            Statut : <span t-field="o.state"/>
+                            <t t-if="o.move_id"> · Écriture : <span t-field="o.move_id.name"/></t>
+                        </p>
+                        <table class="table table-sm table-bordered mt-3">
+                            <thead>
+                                <tr><th style="width:50%">Source</th><th>Destination</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td><strong t-field="o.journal_from_id.name"/><br/>
+                                        Compte <span t-field="o.account_from_id.code"/> <span t-field="o.account_from_id.name"/></td>
+                                    <td><strong t-field="o.journal_to_id.name"/><br/>
+                                        Compte <span t-field="o.account_to_id.code"/> <span t-field="o.account_to_id.name"/></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <h3 class="text-end">Montant : <span t-out="o.currency_id.format(o.amount)"/></h3>
+                        <p t-if="o.memo"><strong>Motif :</strong> <span t-field="o.memo"/></p>
+                        <p t-if="o.reference"><strong>Référence externe :</strong> <span t-field="o.reference"/></p>
+                        <p><strong>Initié par :</strong> <span t-field="o.user_id.name"/></p>
+                        <table class="table table-borderless mt-5">
+                            <tr>
+                                <td class="text-center" style="width:33%"><div style="border-top:1px solid #777; margin:40px 20px 0; padding-top:4px">Émetteur</div></td>
+                                <td class="text-center" style="width:33%"><div style="border-top:1px solid #777; margin:40px 20px 0; padding-top:4px">Réceptionnaire</div></td>
+                                <td class="text-center" style="width:33%"><div style="border-top:1px solid #777; margin:40px 20px 0; padding-top:4px">Visa de la direction</div></td>
+                            </tr>
+                        </table>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+
+    <template id="report_fund_transfer_period">
+        <t t-call="web.html_container">
+            <t t-set="o" t-value="docs"/>
+            <t t-call="web.external_layout">
+                <div class="page">
+                    <h2 class="mb-1">Rapport des transferts de fonds</h2>
+                    <p class="text-muted">
+                        Période du <span t-field="o.date_from"/> au <span t-field="o.date_to"/>
+                        <t t-if="o.journal_ids"> · Journaux : <t t-out="', '.join(o.journal_ids.mapped('name'))"/></t>
+                        <t t-if="o.include_cancelled"> · transferts annulés inclus</t>
+                    </p>
+
+                    <table class="table table-sm mt-2">
+                        <tr>
+                            <td><strong>Transferts validés</strong><br/><span t-out="count_posted"/></td>
+                            <td class="text-end"><strong>Montant total transféré</strong><br/>
+                                <span t-out="currency.format(total_posted)"/></td>
+                        </tr>
+                    </table>
+
+                    <h4 class="mt-3">Synthèse par journal</h4>
+                    <table class="table table-sm table-bordered">
+                        <thead>
+                            <tr>
+                                <th>Journal</th>
+                                <th class="text-end">Sorties</th>
+                                <th class="text-end">Entrées</th>
+                                <th class="text-end">Variation nette</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr t-foreach="journal_summary" t-as="row">
+                                <td t-out="row['journal'].name"/>
+                                <td class="text-end"><span t-out="currency.format(row['outgoing'])"/></td>
+                                <td class="text-end"><span t-out="currency.format(row['incoming'])"/></td>
+                                <td t-attf-class="text-end {{ 'text-danger' if row['net'] &lt; 0 else 'text-success' }}">
+                                    <span t-out="currency.format(row['net'])"/></td>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <h4 class="mt-3">Détail des transferts</h4>
+                    <table class="table table-sm table-striped">
+                        <thead>
+                            <tr>
+                                <th>N°</th><th>Date</th><th>Source</th><th>Destination</th>
+                                <th>Motif / référence</th><th>Statut</th><th class="text-end">Montant</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr t-foreach="transfers" t-as="transfer" t-att-class="'text-muted' if transfer.state == 'cancel' else ''">
+                                <td t-out="transfer.name"/>
+                                <td><span t-field="transfer.date"/></td>
+                                <td t-out="transfer.journal_from_id.name"/>
+                                <td t-out="transfer.journal_to_id.name"/>
+                                <td><t t-out="transfer.memo or ''"/><t t-if="transfer.reference"> (<t t-out="transfer.reference"/>)</t></td>
+                                <td><span t-field="transfer.state"/></td>
+                                <td class="text-end"><span t-out="transfer.currency_id.format(transfer.amount)"/></td>
+                            </tr>
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <th colspan="6" class="text-end">Total validé</th>
+                                <th class="text-end"><span t-out="currency.format(total_posted)"/></th>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </t>
+        </t>
+    </template>
+</odoo>

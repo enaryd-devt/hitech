@@ -8,13 +8,20 @@ class PrimetechMobileMoneyGlobalReport(models.AbstractModel):
     def _get_report_values(self, docids, data=None):
         """Always provide report data, including direct POS print calls."""
         statement_line = self.env["account.bank.statement.line"]
-        docs = statement_line.browse(docids).exists() if docids else statement_line.browse()
-        if not docs:
+        data = dict(data or {})
+        if docids:
+            docs = statement_line.browse(docids).exists()
+        elif data.get("transaction_ids") is not None:
+            # Printed from the wizard: only the transactions matching its
+            # period and filters (possibly none).
+            docs = statement_line.browse(data["transaction_ids"]).exists().sorted(
+                lambda line: (line.date, line.id)
+            )
+        else:
             docs = statement_line.search(
                 [("primetech_mobile_money_provider", "!=", False)],
                 order="date, id",
             )
-        data = dict(data or {})
         dates = docs.mapped("date")
         date_from = min(dates) if dates else fields.Date.context_today(self)
         date_to = max(dates) if dates else fields.Date.context_today(self)

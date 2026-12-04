@@ -15,4 +15,6 @@
   <menuitem id="menu_stock_operations_root" name="Mouvements" parent="menu_primetech_reporting_stock" sequence="30"/>
   <menuitem id="menu_stock_movements" name="Mouvements de Stock" parent="menu_stock_operations_root" action="action_stock_movement_wizard" sequence="10"/>
   <menuitem id="menu_stock_customer_deliveries" name="Produits déstockés / livrés" parent="menu_stock_operations_root" action="action_customer_delivery_wizard" sequence="20"/>
+  <!-- Same report from the Inventory app: Inventaire > Opérations. -->
+  <menuitem id="menu_inventory_customer_deliveries" name="Produits déstockés / livrés" parent="stock.menu_stock_warehouse_mgmt" action="action_customer_delivery_wizard" groups="stock.group_stock_user" sequence="90"/>
 </odoo>

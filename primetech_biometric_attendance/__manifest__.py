@@ -21,7 +21,7 @@
 ################################################################################
 {
     'name': 'PrimeTech - Gestion des pointages',
-    'version': '18.0.4.0.0',
+    'version': '18.0.4.1.0',
     'category': 'Ressources humaines',
     'summary': 'Pilotage des présences, horaires, retards, absences et administration des pointeuses ZKTeco',
     'description': """PrimeTech - Gestion des pointages
@@ -57,6 +57,7 @@
         'views/res_config_settings_views.xml',
         'wizard/biometric_attendance_recompute_wizard_views.xml',
         'wizard/biometric_attendance_report_wizard_views.xml',
+        'wizard/biometric_employee_device_wizard_views.xml',
         'report/biometric_attendance_report.xml',
         'report/biometric_reports_pro.xml',
         'views/biometric_device_attendance_menus.xml',

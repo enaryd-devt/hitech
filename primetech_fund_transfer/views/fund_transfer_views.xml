@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_primetech_fund_transfer_list" model="ir.ui.view">
+        <field name="name">primetech.fund.transfer.list</field>
+        <field name="model">primetech.fund.transfer</field>
+        <field name="arch" type="xml">
+            <list string="Transferts de fonds" sample="1"
+                  decoration-muted="state == 'cancel'" decoration-info="state == 'draft'">
+                <field name="name"/>
+                <field name="date"/>
+                <field name="journal_from_id"/>
+                <field name="journal_to_id"/>
+                <field name="memo" optional="show"/>
+                <field name="reference" optional="hide"/>
+                <field name="user_id" optional="hide" widget="many2one_avatar_user"/>
+                <field name="move_id" optional="hide"/>
+                <field name="company_id" optional="hide" groups="base.group_multi_company"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="amount" sum="Total"/>
+                <field name="state" widget="badge"
+                       decoration-info="state == 'draft'" decoration-success="state == 'posted'"
+                       decoration-danger="state == 'cancel'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_primetech_fund_transfer_form" model="ir.ui.view">
+        <field name="name">primetech.fund.transfer.form</field>
+        <field name="model">primetech.fund.transfer</field>
+        <field name="arch" type="xml">
+            <form string="Transfert de fonds">
+                <header>
+                    <button name="action_post" type="object" string="Valider le transfert" class="oe_highlight"
+                            invisible="state != 'draft'" data-hotkey="v" groups="account.group_account_user"
+                            confirm="Valider ce transfert ? L'écriture comptable sera générée et validée."/>
+                    <button name="%(primetech_fund_transfer.action_report_primetech_fund_transfer)d" type="action"
+                            string="Imprimer l'ordre" icon="fa-print" invisible="state != 'posted'"/>
+                    <button name="action_cancel" type="object" string="Annuler" invisible="state == 'cancel'" groups="account.group_account_user"
+                            confirm="Annuler ce transfert ? Son écriture comptable sera annulée."/>
+                    <button name="action_draft" type="object" string="Remettre en brouillon" invisible="state != 'cancel'" groups="account.group_account_user"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,posted"/>
+                </header>
+                <div class="alert alert-warning mb-0" role="alert" invisible="not insufficient_funds">
+                    Le solde du journal source est inférieur au montant demandé : la validation sera refusée.
+                </div>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_open_move" type="object" class="oe_stat_button" icon="fa-book"
+                                invisible="not move_id">
+                            <div class="o_stat_info">
+                                <span class="o_stat_text">Écriture</span>
+                                <span class="o_stat_value"><field name="move_id" readonly="1" options="{'no_open': True}"/></span>
+                            </div>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <h1><field name="name" readonly="1"/></h1>
+                    </div>
+                    <group>
+                        <group string="Source">
+                            <field name="journal_from_id" readonly="state != 'draft'" options="{'no_create': True}"/>
+                            <field name="account_from_id"/>
+                            <field name="source_balance" invisible="not journal_from_id"
+                                   decoration-danger="source_balance &lt; 0"/>
+                        </group>
+                        <group string="Destination">
+                            <field name="journal_to_id" readonly="state != 'draft'" options="{'no_create': True}"/>
+                            <field name="account_to_id"/>
+                            <field name="destination_balance" invisible="not journal_to_id"
+                                   decoration-danger="destination_balance &lt; 0"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group string="Transfert">
+                            <field name="amount" readonly="state != 'draft'" class="fs-4 fw-bold"/>
+                            <field name="currency_id" invisible="1"/>
+                            <field name="date" readonly="state != 'draft'"/>
+                        </group>
+                        <group string="Informations">
+                            <field name="memo" placeholder="Ex. : approvisionnement de la caisse"/>
+                            <field name="reference" placeholder="N° de transaction, bordereau…"/>
+                            <field name="user_id"/>
+                            <field name="company_id" groups="base.group_multi_company"/>
+                        </group>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_primetech_fund_transfer_kanban" model="ir.ui.view">
+        <field name="name">primetech.fund.transfer.kanban</field>
+        <field name="model">primetech.fund.transfer</field>
+        <field name="arch" type="xml">
+            <kanban class="o_kanban_mobile" sample="1" default_group_by="state" quick_create="false">
+                <field name="currency_id"/>
+                <templates>
+                    <t t-name="card">
+                        <div class="d-flex justify-content-between align-items-baseline">
+                            <field name="name" class="fw-bold"/>
+                            <field name="amount" widget="monetary" class="fw-bold fs-5"/>
+                        </div>
+                        <div class="text-muted small">
+                            <field name="journal_from_id"/>
+                            <i class="fa fa-long-arrow-right mx-1" title="vers"/>
+                            <field name="journal_to_id"/>
+                        </div>
+                        <field name="memo" class="small"/>
+                        <footer class="pt-1">
+                            <field name="date" class="text-muted small"/>
+                            <field name="state" widget="label_selection" class="ms-auto"
+                                   options="{'classes': {'draft': 'info', 'posted': 'success', 'cancel': 'danger'}}"/>
+                        </footer>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
+    <record id="view_primetech_fund_transfer_search" model="ir.ui.view">
+        <field name="name">primetech.fund.transfer.search</field>
+        <field name="model">primetech.fund.transfer</field>
+        <field name="arch" type="xml">
+            <search string="Transferts de fonds">
+                <field name="name"/>
+                <field name="memo"/>
+                <field name="reference"/>
+                <field name="journal_from_id"/>
+                <field name="journal_to_id"/>
+                <field name="journal_from_id" string="Journal (source ou destination)"
+                       filter_domain="['|', ('journal_from_id', 'ilike', self), ('journal_to_id', 'ilike', self)]"/>
+                <separator/>
+                <filter string="Brouillons" name="draft" domain="[('state', '=', 'draft')]"/>
+                <filter string="Validés" name="posted" domain="[('state', '=', 'posted')]"/>
+                <filter string="Annulés" name="cancel" domain="[('state', '=', 'cancel')]"/>
+                <separator/>
+                <filter string="Date" name="filter_date" date="date"/>
+                <separator/>
+                <filter string="Mes transferts" name="mine" domain="[('user_id', '=', uid)]"/>
+                <group expand="0" string="Regrouper par">
+                    <filter string="Journal source" name="group_from" context="{'group_by': 'journal_from_id'}"/>
+                    <filter string="Journal destination" name="group_to" context="{'group_by': 'journal_to_id'}"/>
+                    <filter string="Statut" name="group_state" context="{'group_by': 'state'}"/>
+                    <filter string="Mois" name="group_month" context="{'group_by': 'date:month'}"/>
+                    <filter string="Initié par" name="group_user" context="{'group_by': 'user_id'}"/>
+                </group>
+                <searchpanel>
+                    <field name="state" icon="fa-flag" enable_counters="1"/>
+                    <field name="journal_from_id" string="Journal source" icon="fa-sign-out" enable_counters="1"/>
+                    <field name="journal_to_id" string="Journal destination" icon="fa-sign-in" enable_counters="1"/>
+                </searchpanel>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_primetech_fund_transfer_pivot" model="ir.ui.view">
+        <field name="name">primetech.fund.transfer.pivot</field>
+        <field name="model">primetech.fund.transfer</field>
+        <field name="arch" type="xml">
+            <pivot string="Analyse des transferts" sample="1">
+                <field name="journal_from_id" type="row"/>
+                <field name="journal_to_id" type="col"/>
+                <field name="amount" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_primetech_fund_transfer_graph" model="ir.ui.view">
+        <field name="name">primetech.fund.transfer.graph</field>
+        <field name="model">primetech.fund.transfer</field>
+        <field name="arch" type="xml">
+            <graph string="Transferts par mois" type="bar" stacked="1" sample="1">
+                <field name="date" interval="month"/>
+                <field name="journal_from_id"/>
+                <field name="amount" type="measure"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="action_primetech_fund_transfer" model="ir.actions.act_window">
+        <field name="name">Transferts de fonds</field>
+        <field name="res_model">primetech.fund.transfer</field>
+        <field name="view_mode">list,kanban,form,pivot,graph</field>
+        <field name="search_view_id" ref="view_primetech_fund_transfer_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Enregistrer un transfert de fonds</p>
+            <p>Déplacez des fonds entre deux journaux (caisse, Orange Money, MoMo, banque) :
+               l'écriture comptable est générée et validée automatiquement.</p>
+        </field>
+    </record>
+
+    <record id="action_primetech_fund_transfer_analysis" model="ir.actions.act_window">
+        <field name="name">Analyse des transferts</field>
+        <field name="res_model">primetech.fund.transfer</field>
+        <field name="view_mode">pivot,graph,list</field>
+        <field name="search_view_id" ref="view_primetech_fund_transfer_search"/>
+        <field name="context">{'search_default_posted': 1}</field>
+    </record>
+</odoo>

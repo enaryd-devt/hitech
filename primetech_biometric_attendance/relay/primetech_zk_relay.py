@@ -43,8 +43,9 @@ from datetime import datetime
 from logging.handlers import RotatingFileHandler
 
 from zk import ZK
+from zk.finger import Finger
 
-VERSION = '2.5.1'
+VERSION = '2.6.0'
 UI_PORT = 47321
 SESSION_TTL_SECONDS = 30 * 60
 BATCH_SIZE = 2000
@@ -63,6 +64,273 @@ def base_dir():
 
 def now_str():
     return datetime.now().strftime(TIME_FORMAT)
+
+
+# ---------------------------------------------------------------------------
+# Automatic start with Windows
+# ---------------------------------------------------------------------------
+# The gateway installs its own start-up: a scheduled task run as SYSTEM at
+# boot (even without any session opened), at log-on, after resume (sleep or
+# Windows fast start-up, which skips the boot trigger) and every 5 minutes as
+# a watchdog; one instance only.  Creating it needs administrator rights:
+# the first double-click asks for them (UAC).  If refused, the gateway falls
+# back to starting when this Windows user opens a session (no rights needed).
+TASK_NAME = 'PrimeTech Pointeuse'
+RUN_KEY = r'Software\Microsoft\Windows\CurrentVersion\Run'
+RUN_VALUE = 'PrimeTechPointeuse'
+_autostart_lock = threading.Lock()
+
+
+def program_command():
+    """(executable, arguments) to start this gateway again."""
+    if getattr(sys, 'frozen', False):
+        return sys.executable, []
+    return sys.executable, [os.path.abspath(__file__)]
+
+
+def _run_hidden(args, timeout=30):
+    import subprocess
+    flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    return subprocess.run(args, capture_output=True, timeout=timeout, creationflags=flags)
+
+
+def running_as_system():
+    import getpass
+    try:
+        user = getpass.getuser()
+    except Exception:
+        user = os.environ.get('USERNAME', '')
+    return user.upper() == 'SYSTEM' or user.endswith('$')
+
+
+def is_admin():
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def _same_path(first, second):
+    norm = lambda value: os.path.normcase(os.path.abspath((value or '').strip().strip('"')))
+    return bool(first) and norm(first) == norm(second)
+
+
+def task_command():
+    """Executable registered in the scheduled task, '' if there is no task."""
+    if os.name != 'nt':
+        return ''
+    try:
+        result = _run_hidden(['schtasks', '/Query', '/TN', TASK_NAME, '/XML'])
+    except Exception:
+        return ''
+    if result.returncode != 0:
+        return ''
+    for encoding in ('utf-16', 'utf-8', 'mbcs'):
+        try:
+            text = result.stdout.decode(encoding)
+            break
+        except Exception:
+            continue
+    else:
+        return ''
+    start, end = text.find('<Command>'), text.find('</Command>')
+    if start < 0 or end < 0:
+        return '?'
+    from xml.sax.saxutils import unescape
+    return unescape(text[start + len('<Command>'):end]).strip().strip('"')
+
+
+def run_value():
+    if os.name != 'nt':
+        return ''
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+            return winreg.QueryValueEx(key, RUN_VALUE)[0]
+    except OSError:
+        return ''
+
+
+def set_run_value(enabled):
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+        if enabled:
+            exe, args = program_command()
+            command = ' '.join('"%s"' % part for part in [exe] + args) + ' --service'
+            winreg.SetValueEx(key, RUN_VALUE, 0, winreg.REG_SZ, command)
+        else:
+            try:
+                winreg.DeleteValue(key, RUN_VALUE)
+            except FileNotFoundError:
+                pass
+
+
+def autostart_status():
+    exe = program_command()[0]
+    if os.name != 'nt':
+        return {'mode': 'unsupported', 'label': "Démarrage automatique géré par le système (hors Windows)."}
+    command = task_command()
+    if command and _same_path(command, exe):
+        return {'mode': 'system', 'label': "Démarre automatiquement avec le PC, même sans ouvrir de session."}
+    if command:
+        return {'mode': 'outdated', 'label': "La tâche de démarrage lance un autre exemplaire de la passerelle (%s)." % command}
+    value = run_value()
+    if value and exe.lower() in value.lower():
+        return {'mode': 'user', 'label': "Démarre seulement à l'ouverture de session de cet utilisateur Windows."}
+    return {'mode': 'none', 'label': "Ne redémarre pas automatiquement : elle s'arrêtera à l'extinction du PC."}
+
+
+_status_cache = {'at': 0.0, 'value': None}
+
+
+def cached_autostart_status(max_age=30):
+    """autostart_status() for the console, which polls every few seconds."""
+    if _status_cache['value'] is None or time.time() - _status_cache['at'] > max_age:
+        _status_cache.update(at=time.time(), value=autostart_status())
+    return _status_cache['value']
+
+
+def _task_xml():
+    from xml.sax.saxutils import escape
+    exe, args = program_command()
+    arguments = ' '.join('"%s"' % arg for arg in args) + ' --service'
+    resume_query = ('<QueryList><Query Id="0" Path="System"><Select Path="System">'
+                    "*[System[Provider[@Name='Microsoft-Windows-Kernel-Power'] and (EventID=107)]]"
+                    '</Select></Query></QueryList>')
+    start = datetime.now().strftime('%Y-%m-%dT00:00:00')
+    return """<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Author>PrimeTech</Author>
+    <Description>Passerelle de pointeuse PrimeTech : envoie les pointages de la pointeuse a Odoo.</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <BootTrigger><Enabled>true</Enabled><Delay>PT30S</Delay></BootTrigger>
+    <LogonTrigger><Enabled>true</Enabled></LogonTrigger>
+    <EventTrigger><Enabled>true</Enabled><Subscription>%(resume)s</Subscription><Delay>PT30S</Delay></EventTrigger>
+    <CalendarTrigger>
+      <Repetition><Interval>PT5M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>
+      <StartBoundary>%(start)s</StartBoundary><Enabled>true</Enabled>
+      <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
+    </CalendarTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>7</Priority>
+    <RestartOnFailure><Interval>PT1M</Interval><Count>999</Count></RestartOnFailure>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>"%(exe)s"</Command>
+      <Arguments>%(arguments)s</Arguments>
+      <WorkingDirectory>%(workdir)s</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
+""" % {'resume': escape(resume_query), 'start': start, 'exe': escape(exe),
+       'arguments': escape(arguments), 'workdir': escape(base_dir())}
+
+
+def install_system_task():
+    """Create (or replace) the scheduled task.  Needs administrator rights."""
+    import tempfile
+    fd, path = tempfile.mkstemp(suffix='.xml')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-16') as handle:
+            handle.write(_task_xml())
+        result = _run_hidden(['schtasks', '/Create', '/TN', TASK_NAME, '/XML', path, '/F'])
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    if result.returncode != 0:
+        raise RuntimeError((result.stderr or result.stdout).decode('mbcs', 'replace').strip())
+    try:
+        set_run_value(False)  # the task replaces the per-user start-up
+    except OSError:
+        pass
+
+
+def uninstall_autostart():
+    if os.name != 'nt':
+        return
+    _run_hidden(['schtasks', '/Delete', '/TN', TASK_NAME, '/F'])
+    try:
+        set_run_value(False)
+    except OSError:
+        pass
+
+
+def request_system_task(wait_seconds=90):
+    """Ask Windows (UAC) to create the task with administrator rights."""
+    import ctypes
+    exe, args = program_command()
+    params = ' '.join('"%s"' % arg for arg in args + ['--install-autostart'])
+    started = ctypes.windll.shell32.ShellExecuteW(None, 'runas', exe, params, base_dir(), 0)
+    if started <= 32:  # refused or impossible
+        return False
+    deadline = time.time() + wait_seconds
+    while time.time() < deadline:
+        if autostart_status()['mode'] == 'system':
+            return True
+        time.sleep(2)
+    return False
+
+
+def ensure_autostart(ask=True):
+    """Make sure the gateway starts again with the PC.  Returns the status."""
+    try:
+        return _ensure_autostart(ask)
+    finally:
+        _status_cache['value'] = None
+
+
+def _ensure_autostart(ask):
+    if os.name != 'nt' or running_as_system():
+        return autostart_status()
+    with _autostart_lock:
+        status = autostart_status()
+        if status['mode'] == 'system':
+            return status
+        if status['mode'] == 'user' and not ask:
+            set_run_value(True)  # keep the path up to date
+            return status
+        if is_admin():
+            try:
+                install_system_task()
+                _logger.info('Démarrage automatique installé : tâche planifiée « %s » (démarrage du PC).', TASK_NAME)
+                return autostart_status()
+            except Exception as error:
+                _logger.warning('Impossible de créer la tâche planifiée : %s', error)
+        elif ask:
+            _logger.info("Demande des droits administrateur pour démarrer la passerelle avec le PC…")
+            if request_system_task():
+                _logger.info('Démarrage automatique installé : tâche planifiée « %s » (démarrage du PC).', TASK_NAME)
+                return autostart_status()
+            _logger.warning("Droits administrateur refusés : la passerelle démarrera à l'ouverture de session "
+                            "de cet utilisateur. Utilisez « Activer » dans la console pour la faire démarrer avec le PC.")
+        try:
+            set_run_value(True)
+        except OSError as error:
+            _logger.warning("Impossible d'activer le démarrage à l'ouverture de session : %s", error)
+        return autostart_status()
 
 
 # ---------------------------------------------------------------------------
@@ -449,9 +717,17 @@ class Device:
                               password=command.get('password') or '', group_id='', user_id=user_id,
                               card=int(command.get('card') or 0))
                 assigned = next((user for user in conn.get_users() if str(user.user_id) == user_id), None)
-                return {'message': 'Utilisateur %s « %s » %s sur la pointeuse.' % (
-                            user_id, command.get('user_name'), 'mis à jour' if existing else 'créé'),
-                        'uid': assigned.uid if assigned else None}
+                fingers = [finger for finger in command.get('fingers') or [] if finger.get('template')]
+                if assigned and fingers:
+                    # Templates enrolled on another device: written with this device's UID.
+                    conn.save_user_template(assigned, [
+                        Finger(assigned.uid, int(finger['fid']), int(finger.get('valid', 1)),
+                               bytes.fromhex(finger['template'])) for finger in fingers])
+                return {'message': 'Utilisateur %s « %s » %s sur la pointeuse%s.' % (
+                            user_id, command.get('user_name'), 'mis à jour' if existing else 'créé',
+                            ' avec %s empreinte(s)' % len(fingers) if assigned and fingers else ''),
+                        'uid': assigned.uid if assigned else None,
+                        'fingers_sent': len(fingers) if assigned else 0}
             except Exception as error:
                 last_error = error
             finally:
@@ -461,10 +737,29 @@ class Device:
                     pass
         raise DeviceBusy(str(last_error))
 
+    def read_fingers(self, command):
+        """Fingerprint templates stored on the device (all users or some)."""
+        wanted = {str(user_id) for user_id in command.get('user_ids') or []}
+        conn = self.connect()
+        try:
+            users = {user.uid: str(user.user_id) for user in conn.get_users()}
+            fingers = []
+            for template in conn.get_templates() or []:
+                user_id = users.get(template.uid)
+                if not user_id or (wanted and user_id not in wanted):
+                    continue
+                fingers.append({'user_id': user_id, 'fid': template.fid, 'valid': template.valid,
+                                'template': template.template.hex()})
+        finally:
+            conn.disconnect()
+        return {'message': '%s empreinte(s) lue(s) sur la pointeuse.' % len(fingers), 'fingers': fingers}
+
     def run_command(self, command):
         name = command.get('name')
         if name in ('push_user', 'remove_user'):
             return self.user_command(command)
+        if name == 'pull_fingers':
+            return self.read_fingers(command)
         conn = self.connect()
         try:
             if name == 'set_time':
@@ -752,11 +1047,13 @@ class DeviceWorker:
         # Commands run after a successful push, so clearing the memory never loses a punch.
         for command in response.get('commands') or []:
             result = {'command': command.get('name'), 'ref': command.get('ref')}
-            shown = {key: value for key, value in command.items() if key != 'password'}
+            shown = {key: value for key, value in command.items() if key not in ('password', 'fingers')}
             try:
                 outcome = self.device().run_command(command)
                 if isinstance(outcome, dict):
                     result.update(outcome)
+                    if 'fingers' in outcome:
+                        shown['fingers_read'] = len(outcome['fingers'])
                 else:
                     result['message'] = outcome
                 result['ok'] = True
@@ -953,6 +1250,7 @@ def make_handler(config, engine):
                     'version': VERSION, 'host': socket.gethostname(), 'started_at': engine.started_at,
                     'has_pin': bool(config.data.get('pin_hash')), 'unlocked': self._unlocked(),
                     'devices': engine.snapshot(), 'logs': list(MEMORY_LOG.records)[-80:],
+                    'autostart': cached_autostart_status(),
                 })
             return self._send(404, {'error': 'Introuvable.'})
 
@@ -979,6 +1277,11 @@ def make_handler(config, engine):
                     sessions.pop(session, None)
                 return self._send(200, {'ok': True}, headers={
                     'Set-Cookie': self._expired_session_cookie()})
+            if route == '/api/autostart':
+                if running_as_system():
+                    return self._send(200, {'ok': True, 'message': autostart_status()['label']})
+                threading.Thread(target=ensure_autostart, kwargs={'ask': True}, name='autostart', daemon=True).start()
+                return self._send(200, {'ok': True, 'message': "Acceptez la demande d'autorisation de Windows."})
             if route == '/api/sync':
                 engine.sync_now(payload.get('id'))
                 return self._send(200, {'ok': True})
@@ -1180,6 +1483,10 @@ CONSOLE_HTML = r'''<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Passerelle Pointeuse PrimeTech</title>
 <style>
+.autostart{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-radius:10px;padding:10px 14px;margin:0 0 14px;font-size:14px}
+.autostart.ok{background:#ecfdf3;color:#166534}
+.autostart.warn{background:#fff7ed;color:#9a3412;border:1px solid #fed7aa}
+.autostart.warn span{flex:1;min-width:220px}
 :root{--brand:#5b3fd1;--brand-2:#7d63ec;--ok:#16a34a;--warn:#d97706;--err:#dc2626;--muted:#6b7280;
 --bg:#f4f5fb;--card:#fff;--line:#e5e7eb;--text:#111827;--radius:14px}
 *{box-sizing:border-box}body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text)}
@@ -1362,7 +1669,13 @@ function render() {
        <p>Associez cette passerelle à votre serveur Odoo pour envoyer les pointages automatiquement.</p>
        <button class="primary" onclick="openWizard()">＋ Ajouter une pointeuse</button></div>`;
   const logs = state.logs.slice().reverse().map((l) => `<div class="${esc(l.level)}">${esc(l.last_time || l.time)}  ${esc(l.message)}${l.repeat ? `  <b>×${l.repeat}</b> <span style="opacity:.6">(depuis ${esc(l.time)})</span>` : ''}</div>`).join('');
+  const auto = state.autostart || {mode: 'unsupported', label: ''};
+  const autoBanner = auto.mode === 'system' || auto.mode === 'unsupported'
+    ? `<div class="autostart ok">✓ ${esc(auto.label)}</div>`
+    : `<div class="autostart warn"><span>⚠ ${esc(auto.label)}</span>
+         <button class="primary" onclick="enableAutostart()">Activer le démarrage avec le PC</button></div>`;
   $('#app').innerHTML = `
+    ${autoBanner}
     <div class="toolbar"><h2>Pointeuses</h2>
       <button onclick="syncNow()">⟳ Tout synchroniser</button>
       <button onclick="openPin()">🔒 ${state.has_pin ? 'Changer le PIN' : 'Protéger par PIN'}</button>
@@ -1390,6 +1703,11 @@ async function unlock() {
     const note = $('#pin-note');
     if (note) note.innerHTML = `<div class="note err">${esc(error.message)}</div>`;
   }
+}
+async function enableAutostart() {
+  try { const result = await api('/api/autostart', {}); toast(result.message); }
+  catch (error) { toast(error.message || String(error)); }
+  setTimeout(refresh, 5000); setTimeout(refresh, 20000); setTimeout(refresh, 45000);
 }
 async function syncNow(id) { await api('/api/sync', {id}); setTimeout(refresh, 1500); }
 async function removeDevice(id) {
@@ -1871,11 +2189,17 @@ def run_service(open_browser, port=UI_PORT):
         _logger.info('La passerelle tourne déjà sur ce PC : ouverture de la console.')
         if open_browser:
             webbrowser.open(url)
+            ensure_autostart(ask=True)
         return
     _logger.info('Passerelle PrimeTech %s démarrée sur %s (%s pointeuse(s)). Console : %s',
                  VERSION, socket.gethostname(), len(config.devices()), url)
     if open_browser:
         webbrowser.open(url)
+        # Started by hand (double-click): make sure it also starts with the PC.
+        threading.Thread(target=ensure_autostart, kwargs={'ask': True}, name='autostart', daemon=True).start()
+    else:
+        status = autostart_status()
+        _logger.info('Démarrage automatique : %s', status['label'])
     engine.run_forever()
 
 
@@ -1912,8 +2236,23 @@ def main():
     parser.add_argument('--test', action='store_true', help='tester les pointeuses et Odoo')
     parser.add_argument('--service', action='store_true', help='mode tâche de fond (sans navigateur)')
     parser.add_argument('--port', type=int, default=UI_PORT, help='port de la console (défaut %s)' % UI_PORT)
+    parser.add_argument('--install-autostart', action='store_true',
+                        help='démarrer avec le PC (tâche planifiée, droits administrateur)')
+    parser.add_argument('--uninstall-autostart', action='store_true', help='ne plus démarrer avec le PC')
     args = parser.parse_args()
     setup_logging()
+    if args.install_autostart:
+        try:
+            install_system_task()
+        except Exception as error:
+            _logger.error('Impossible de créer la tâche planifiée « %s » : %s', TASK_NAME, error)
+            sys.exit(1)
+        _logger.info('Démarrage automatique installé : tâche planifiée « %s ».', TASK_NAME)
+        return
+    if args.uninstall_autostart:
+        uninstall_autostart()
+        _logger.info('Démarrage automatique retiré.')
+        return
     if args.test:
         sys.exit(0 if run_test() else 1)
     if args.once:

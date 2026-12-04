@@ -2,7 +2,7 @@
 {
     "name": "Primetech - Facturation logistique, réceptions et livraisons",
     "summary": "Factures, coûts logistiques, réceptions, livraisons, retours et avoirs liés",
-    "version": "18.0.1.1.46",
+    "version": "18.0.1.1.50",
     "category": "Accounting/Inventory",
     "author": "Primetech",
     "license": "LGPL-3",

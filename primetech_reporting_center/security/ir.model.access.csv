@@ -45,3 +45,5 @@ access_pt_stock_movement_wizard_user,pt.stock.movement.wizard.user,model_pt_stoc
 access_pt_customer_delivery_wizard,pt.customer.delivery.wizard,model_pt_customer_delivery_wizard,primetech_reporting_center.group_reporting_stock,1,1,1,1
 access_pt_stock_dashboard_wizard,pt.stock.dashboard.wizard,model_pt_stock_dashboard_wizard,primetech_reporting_center.group_reporting_stock,1,1,1,1
 access_primetech_hr_report_wizard,primetech.hr.report.wizard,model_primetech_hr_report_wizard,primetech_reporting_center.group_reporting_hr,1,1,1,1
+access_pt_customer_delivery_wizard_stock_user,pt.customer.delivery.wizard stock user,model_pt_customer_delivery_wizard,stock.group_stock_user,1,1,1,1
+access_primetech_purchase_preview_wizard_stock_user,primetech.purchase.preview.wizard stock user,model_primetech_purchase_preview_wizard,stock.group_stock_user,1,1,1,1

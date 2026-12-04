@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_partner_situation_report" model="ir.actions.report">
+        <field name="name">Situation des partenaires</field>
+        <field name="model">primetech.partner.situation.wizard</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">primetech_partner_situation.partner_situation_report</field>
+        <field name="report_file">primetech_partner_situation.partner_situation_report</field>
+        <field name="paperformat_id" ref="base.paperformat_euro"/>
+        <field name="print_report_name">'Situation_partenaires_%s_au_%s' % (object.date_from.strftime('%Y-%m-%d'), object.date_to.strftime('%Y-%m-%d'))</field>
+    </record>
+
+    <template id="partner_situation_report">
+        <t t-call="web.html_container">
+            <t t-set="o" t-value="docs[:1]"/>
+            <t t-call="web.external_layout">
+                <div class="page">
+                    <style>
+                        .pt-ps-table{border-collapse:collapse;width:100%;font-size:9px}
+                        .pt-ps-table th{background:#173f63!important;color:#fff!important;font-weight:700;padding:7px 5px;border:1px solid #173f63}
+                        .pt-ps-table td{padding:5px;border:1px solid #dfe7ef;vertical-align:top}
+                        .pt-ps-table .pt-total td{background:#edf5fb;font-weight:700}
+                        .pt-ps-table .pt-grand td{background:#173f63;color:#fff;font-weight:700}
+                        .pt-ps-table .pt-detail td{background:#fafcff}
+                        .pt-ps-balance{font-weight:700;color:#173f63}
+                        .pt-ps-debit{color:#c82828}
+                        .pt-ps-credit{color:#16803c}
+                        .pt-ps-info{float:right;text-align:right;font-size:11px;color:#173f63}
+                        @media print{.pt-ps-no-print{display:none!important}}
+                    </style>
+                    <div class="pt-ps-info">
+                        <a t-if="report_type == 'html'" class="btn btn-primary pt-ps-no-print mb-2"
+                           t-attf-href="/report/pdf/primetech_partner_situation.partner_situation_report/{{ docs[:1].id }}">
+                            Télécharger le PDF
+                        </a>
+                        <div>Imprimé le : <t t-out="report_data['print_date']"/></div>
+                        <div>Édité par : <t t-out="report_data['generated_by']"/></div>
+                    </div>
+                    <h2 style="color:#173f63">Situation des partenaires</h2>
+                    <p class="text-muted">Synthèse et détail des opérations de la période (montants en <t t-out="report_data['currency']"/>).</p>
+                    <div style="background:#edf5fb;border-left:4px solid #1f78b4;padding:8px 12px;margin:12px 0;font-size:10px">
+                        <strong>Période :</strong> du <t t-out="report_data['date_from']"/> au <t t-out="report_data['date_to']"/>
+                        · <strong>Partenaires :</strong> <t t-out="report_data['partner_type']"/>
+                        · <strong>Périmètre :</strong> <t t-out="report_data['scope']"/>
+                        · <strong>Tri :</strong> <t t-out="report_data['sort_by']"/>
+                    </div>
+                    <table class="pt-ps-table">
+                        <thead>
+                            <tr>
+                                <th>Partenaire / nature</th><th>Date</th><th>Document</th><th>Libellé</th><th>Compte</th>
+                                <th>Règlement</th><th class="text-end">Solde initial</th><th class="text-end">Débit</th>
+                                <th class="text-end">Crédit</th><th class="text-end">Solde</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <t t-foreach="report_data['lines']" t-as="line">
+                                <tr class="pt-total">
+                                    <td><t t-out="line['partner']"/></td><td>—</td><td>Synthèse</td><td/>
+                                    <td><t t-out="line['accounts']"/></td><td><t t-out="line['payments']"/></td>
+                                    <td class="text-end pt-ps-balance"><t t-out="fmt(line['opening_balance'])"/></td>
+                                    <td class="text-end pt-ps-debit"><t t-out="fmt(line['debit'])"/></td>
+                                    <td class="text-end pt-ps-credit"><t t-out="fmt(line['credit'])"/></td>
+                                    <td class="text-end pt-ps-balance"><t t-out="fmt(line['balance'])"/></td>
+                                </tr>
+                                <tr t-foreach="line['transactions']" t-as="transaction" class="pt-detail">
+                                    <td class="ps-4"><t t-out="transaction['kind']"/></td>
+                                    <td><t t-out="transaction['date']"/></td>
+                                    <td><t t-out="transaction['document']"/></td>
+                                    <td><t t-out="transaction['label']"/></td>
+                                    <td><t t-out="transaction['account']"/></td>
+                                    <td><t t-out="transaction['payment']"/></td>
+                                    <td/>
+                                    <td class="text-end pt-ps-debit"><t t-out="fmt(transaction['debit'])"/></td>
+                                    <td class="text-end pt-ps-credit"><t t-out="fmt(transaction['credit'])"/></td>
+                                    <td class="text-end"><t t-out="fmt(transaction['running'])"/></td>
+                                </tr>
+                            </t>
+                            <tr t-if="report_data['lines']" class="pt-grand">
+                                <td colspan="6">Total (<t t-out="len(report_data['lines'])"/> partenaire(s))</td>
+                                <td class="text-end"><t t-out="fmt(report_data['totals']['opening_balance'])"/></td>
+                                <td class="text-end"><t t-out="fmt(report_data['totals']['debit'])"/></td>
+                                <td class="text-end"><t t-out="fmt(report_data['totals']['credit'])"/></td>
+                                <td class="text-end"><t t-out="fmt(report_data['totals']['balance'])"/></td>
+                            </tr>
+                            <tr t-if="not report_data['lines']">
+                                <td colspan="10" class="text-center text-muted">Aucune situation à afficher.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <div style="display:flex;gap:35px;margin-top:50px;font-size:10px">
+                        <div style="flex:1;border-top:1px solid #243b53;padding-top:8px;text-align:center">Établi par<br/><strong t-out="report_data['generated_by']"/></div>
+                        <div style="flex:1;border-top:1px solid #243b53;padding-top:8px;text-align:center">Comptabilité</div>
+                        <div style="flex:1;border-top:1px solid #243b53;padding-top:8px;text-align:center">Visa de la direction</div>
+                    </div>
+                </div>
+            </t>
+        </t>
+    </template>
+</odoo>

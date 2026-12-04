@@ -2,7 +2,7 @@
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tools import float_is_zero
+from odoo.tools import float_compare, float_is_zero
 
 
 class AccountMove(models.Model):
@@ -436,9 +436,10 @@ class AccountMove(models.Model):
             if move.move_type not in ("in_invoice", "in_refund"):
                 move.primetech_landed_cost_count = 0
                 continue
+            # ``_origin``: a bill being edited is a temporary record (NewId).
             move.primetech_landed_cost_count = LandedCost.search_count(
-                [("vendor_bill_id", "=", move.id)]
-            )
+                [("vendor_bill_id", "=", move._origin.id)]
+            ) if move._origin.id else 0
 
     def _compute_primetech_advance_payment_count(self):
         for move in self:
@@ -530,9 +531,10 @@ class AccountMove(models.Model):
     def _compute_primetech_total_additional_cost(self):
         LandedCost = self.env["stock.landed.cost"].sudo()
         for move in self:
+            # ``_origin``: a bill being edited is a temporary record (NewId).
             costs = LandedCost.search([
-                ("vendor_bill_id", "=", move.id), ("state", "=", "done"),
-            ])
+                ("vendor_bill_id", "=", move._origin.id), ("state", "=", "done"),
+            ]) if move._origin.id else LandedCost
             move.primetech_total_additional_logistic_cost = sum(costs.mapped("amount_total"))
 
     def action_primetech_add_advance_payment(self):
@@ -942,7 +944,9 @@ class AccountMove(models.Model):
             "primetech_supplier_invoice_logistics.group_supplier_invoice_administrator"
         ):
             raise UserError(_("Seul l'administrateur des factures fournisseurs logistiques peut confirmer une facture fournisseur."))
-        draft_costs = self.env["stock.landed.cost"].search([
+        # Only vendor bills can have landed costs: do not query them (and
+        # require inventory rights) when posting other entries.
+        draft_costs = restricted_moves and self.env["stock.landed.cost"].search([
             ("vendor_bill_id", "in", restricted_moves.ids), ("state", "=", "draft"),
         ])
         if draft_costs:
@@ -1904,7 +1908,14 @@ class AccountMoveLine(models.Model):
                 line.primetech_final_sale_price = line.product_id.lst_price or 0.0
             previous = line._primetech_get_last_supplier_line()
             if previous:
-                line.price_unit = line._primetech_last_supplier_price_in_invoice_currency(previous)
+                last_price = line._primetech_last_supplier_price_in_invoice_currency(previous)
+                # Odoo has already proposed a supplier price at this point.
+                # Keep it untouched when it is the same as the last invoiced
+                # supplier price; otherwise, replace it with that latest
+                # price.  Prices are deliberately compared to the thousandth,
+                # the precision used to expose the historic supplier price.
+                if float_compare(line.price_unit or 0.0, last_price, precision_digits=3):
+                    line.price_unit = last_price
 
     @api.onchange("primetech_weight")
     def _onchange_primetech_weight_manual_value(self):
@@ -2185,11 +2196,27 @@ class AccountMoveLine(models.Model):
         # Use sudo for this read-only allocation; no landed-cost management
         # permission is thereby granted to the current user.
         LandedCost = self.env["stock.landed.cost"].sudo()
-        result = {line.id: 0.0 for line in self}
+
+        # While a bill is being edited, its lines are temporary records whose
+        # ``id`` is a NewId: the landed costs and the valuation lines refer to
+        # the saved records.  Work with the original ids, otherwise every unit
+        # logistics cost drops to 0 until the bill is reloaded.
+        def key(record):
+            return record._origin.id or record.id
+
+        result = {key(line): 0.0 for line in self}
         invoices = self.mapped("move_id").filtered(
             lambda move: move.move_type in ("in_invoice", "in_refund")
         )
+        # During an onchange the edited bill (NewId) and its saved record can
+        # both be present: the costs below are *added* per line, so each bill
+        # must be processed once, otherwise every unit cost is doubled until
+        # the bill is saved.
+        processed_invoices = set()
         for invoice in invoices:
+            if key(invoice) in processed_invoices:
+                continue
+            processed_invoices.add(key(invoice))
             invoice_lines = invoice.invoice_line_ids.filtered(
                 lambda line: line.product_id and line.display_type in (False, "product")
             # New invoice lines are represented by ``NewId`` during an
@@ -2205,9 +2232,10 @@ class AccountMoveLine(models.Model):
             # Draft landed costs are linked directly to the supplier bill,
             # before its receipt exists.  Allocate their validated amount on
             # the bill's own products, quantities and supplier prices.
+            invoice_id = invoice._origin.id
             direct_costs = LandedCost.search([
-                ("vendor_bill_id", "=", invoice.id), ("state", "=", "done"),
-            ])
+                ("vendor_bill_id", "=", invoice_id), ("state", "=", "done"),
+            ]) if invoice_id else LandedCost
             if direct_costs:
                 # The valuation rows are built from the invoice itself and
                 # already apply the split method selected on every LC line.
@@ -2240,9 +2268,9 @@ class AccountMoveLine(models.Model):
                     quantity = sum(product_lines.mapped("quantity"))
                     if quantity:
                         for item in product_lines:
-                            result[item.id] = result.get(item.id, 0.0) + amount / quantity
+                            result[key(item)] = result.get(key(item), 0.0) + amount / quantity
                 for item in invoice_lines:
-                    result[item.id] = invoice.company_currency_id.round(result.get(item.id, 0.0))
+                    result[key(item)] = invoice.company_currency_id.round(result.get(key(item), 0.0))
                 continue
             receipt_moves = invoice.primetech_receipt_picking_ids.filtered(
                 lambda picking: picking.picking_type_code == "incoming"
@@ -2291,13 +2319,13 @@ class AccountMoveLine(models.Model):
                 # the whole invoice line.  The supplier-bill grid and unit
                 # cost calculations must expose the cost for one item.
                 quantity = invoice_line.quantity or 0.0
-                result[invoice_line.id] = (
+                result[key(invoice_line)] = (
                     invoice.company_currency_id.round(allocated / quantity)
                     if quantity else 0.0
                 )
 
         for line in self:
-            line.primetech_additional_logistic_cost = result.get(line.id, 0.0)
+            line.primetech_additional_logistic_cost = result.get(key(line), 0.0)
 
     @api.depends(
         "product_id", "quantity", "price_unit", "primetech_constant_cost",

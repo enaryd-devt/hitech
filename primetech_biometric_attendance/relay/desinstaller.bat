@@ -10,6 +10,7 @@ if errorlevel 1 (
 )
 
 schtasks /End /TN "PrimeTech Pointeuse" >nul 2>&1
+start "" /wait "%~dp0primetech_zk_relay.exe" --uninstall-autostart >nul 2>&1
 schtasks /Delete /TN "PrimeTech Pointeuse" /F >nul 2>&1
 taskkill /IM primetech_zk_relay.exe /F >nul 2>&1
 del "%PUBLIC%\Desktop\Pointeuse PrimeTech.url" >nul 2>&1

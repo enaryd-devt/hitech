@@ -31,7 +31,7 @@
             <article class="pt-clickable" t-on-click="openAccounting">
                 <span>Banque &amp; trésorerie</span>
                 <strong><t t-esc="formatCurrency(state.bank_balance)"/></strong>
-                <small>Situation bancaire courante</small>
+                <small>Situation de trésorerie courante</small>
             </article>
             <article class="pt-clickable" t-on-click="openStock">
                 <span>Valeur stock</span>

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<odoo>
+    <record id="view_biometric_employee_device_wizard_form" model="ir.ui.view">
+        <field name="name">biometric.employee.device.wizard.form</field>
+        <field name="model">biometric.employee.device.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Enregistrer sur plusieurs pointeuses">
+                <p class="text-muted">
+                    Les employés pourront pointer sur chacune des pointeuses choisies, selon leur zone de
+                    travail du jour : même identifiant, nom, carte, code et empreintes partout. Les pointages
+                    de toutes les pointeuses sont rattachés au même employé.
+                </p>
+                <group>
+                    <field name="employee_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                    <field name="device_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                    <field name="copy_fingerprints"/>
+                </group>
+                <field name="summary" readonly="1" invisible="not summary"/>
+                <div class="alert alert-info mb-0" role="status">
+                    Pointeuses en mode passerelle : l'envoi se fait à la prochaine synchronisation (moins d'une
+                    minute si un PC du site est allumé). Les empreintes sont d'abord lues sur la pointeuse où
+                    l'employé a été enrôlé, puis envoyées automatiquement aux autres.
+                </div>
+                <footer>
+                    <button name="action_apply" type="object" string="Enregistrer" class="btn-primary" icon="fa-check"/>
+                    <button string="Annuler" special="cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_biometric_employee_device_wizard" model="ir.actions.act_window">
+        <field name="name">Enregistrer sur plusieurs pointeuses</field>
+        <field name="res_model">biometric.employee.device.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="binding_model_id" ref="hr.model_hr_employee"/>
+        <field name="binding_view_types">list,form</field>
+        <field name="groups_id" eval="[(4, ref('hr_attendance.group_hr_attendance_manager'))]"/>
+    </record>
+</odoo>

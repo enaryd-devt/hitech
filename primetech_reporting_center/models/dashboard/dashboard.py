@@ -1,4 +1,5 @@
 import json
+import re
 
 from odoo import _, api, models, fields
 from datetime import date, timedelta
@@ -236,7 +237,7 @@ class PrimetechDashboard(models.AbstractModel):
                     'action': actions['finance'],
                     'tone': 'white',
                     'metrics': [
-                        {'label': 'Situation bancaire', 'value': overview['bank_balance'], 'format': 'currency'},
+                        {'label': 'Situation de trésorerie', 'value': overview['bank_balance'], 'format': 'currency'},
                         {'label': 'Achats validés', 'value': overview['purchase_total'], 'format': 'currency'},
                         {'label': 'Factures fournisseurs', 'value': vendor_bills, 'format': 'number'},
                         {'label': 'Factures fournisseurs', 'value': vendor_bills, 'format': 'number'},
@@ -1005,6 +1006,119 @@ class PrimetechDashboard(models.AbstractModel):
             },
         )
 
+    _TREASURY_CATEGORIES = {
+        'cash': {'label': 'Espèces', 'icon': 'fa-money', 'sequence': 1},
+        'om': {'label': 'Orange Money', 'icon': 'fa-mobile', 'sequence': 2},
+        'momo': {'label': 'MTN MoMo', 'icon': 'fa-mobile', 'sequence': 3},
+        'bank': {'label': 'Banques', 'icon': 'fa-university', 'sequence': 4},
+    }
+
+    def _treasury_journal_category(self, journal, wallet_types):
+        """Classify a bank/cash journal for the treasury widget.
+
+        Mobile money journals are recognised through the POS wallet type of
+        the payment methods using them, then through whole words of their
+        name/code (so that "COMPTE DG" is not mistaken for "OM")."""
+        wallet = wallet_types.get(journal.id)
+        if wallet == 'orange':
+            return 'om'
+        if wallet == 'momo':
+            return 'momo'
+        label = unicodedata.normalize('NFKD', f"{journal.name or ''} {journal.code or ''}")
+        tokens = set(re.findall(r'[a-z0-9]+', label.encode('ascii', 'ignore').decode().lower()))
+        if tokens & {'momo', 'mtn'} or {'mobile', 'money'} <= tokens:
+            return 'momo'
+        if tokens & {'om', 'om1', 'om2', 'orange'}:
+            return 'om'
+        return 'bank' if journal.type == 'bank' else 'cash'
+
+    def _get_treasury_position(self, open_model):
+        """Real-time balances of the treasury accounts linked to the active
+        bank and cash journals (posted entries up to today), plus the POS
+        payments of still open sessions which are not posted yet."""
+        today = fields.Date.context_today(self)
+        journals = self.env['account.journal'].search([
+            ('type', 'in', ('bank', 'cash')),
+            ('default_account_id', '!=', False),
+            ('company_id', 'in', self.env.companies.ids),
+        ])
+        wallet_types = {}
+        pending_by_journal = defaultdict(float)
+        # POS payments of sessions not closed yet: not posted in accounting.
+        pending_domain = [('session_id.state', '!=', 'closed'), ('payment_method_id.journal_id', 'in', journals.ids)]
+        pending_context = {'group_by': ['session_id', 'payment_method_id']}
+        if 'pos.payment.method' in self.env.registry:
+            PaymentMethod = self.env['pos.payment.method'].with_context(active_test=False)
+            if 'primetech_mobile_money_type' in PaymentMethod._fields:
+                for method in PaymentMethod.search([('journal_id', 'in', journals.ids)]):
+                    if method.primetech_mobile_money_type in ('orange', 'momo'):
+                        wallet_types[method.journal_id.id] = method.primetech_mobile_money_type
+            for group in self.env['pos.payment'].read_group(
+                pending_domain, ['amount:sum'], ['payment_method_id'], lazy=False,
+            ):
+                if group.get('payment_method_id'):
+                    method = PaymentMethod.browse(group['payment_method_id'][0])
+                    pending_by_journal[method.journal_id.id] += group.get('amount', 0.0) or 0.0
+
+        balances = {}
+        for group in self.env['account.move.line'].read_group(
+            [
+                ('account_id', 'in', journals.default_account_id.ids),
+                ('parent_state', '=', 'posted'),
+                ('date', '<=', today),
+            ],
+            ['balance:sum'], ['account_id'], lazy=False,
+        ):
+            balances[group['account_id'][0]] = group.get('balance', 0.0) or 0.0
+
+        rows = []
+        groups = {key: dict(meta, key=key, amount=0.0, pending=0.0, count=0) for key, meta in self._TREASURY_CATEGORIES.items()}
+        for journal in journals:
+            account = journal.default_account_id
+            category = self._treasury_journal_category(journal, wallet_types)
+            balance = balances.get(account.id, 0.0)
+            pending = pending_by_journal.get(journal.id, 0.0)
+            # Hide empty accounts, but always show the mobile money wallets.
+            if not balance and not pending and category not in ('om', 'momo'):
+                continue
+            group = groups[category]
+            group['amount'] += balance
+            group['pending'] += pending
+            group['count'] += 1
+            line_domain = [('account_id', '=', account.id), ('parent_state', '=', 'posted')]
+            rows.append({
+                'id': journal.id,
+                'name': journal.name,
+                'code': account.code,
+                'category': category,
+                'category_label': group['label'],
+                'icon': group['icon'],
+                'balance': balance,
+                'pending': pending,
+                'action': open_model(f'{journal.name} — mouvements', 'account.move.line', line_domain),
+                'pending_action': open_model(
+                    f'{journal.name} — encaissements PDV non clôturés', 'pos.payment',
+                    pending_domain + [('payment_method_id.journal_id', '=', journal.id)], pending_context,
+                ) if pending else False,
+            })
+        rows.sort(key=lambda row: (self._TREASURY_CATEGORIES[row['category']]['sequence'], -row['balance']))
+        total = sum(row['balance'] for row in rows)
+        group_list = sorted((g for g in groups.values() if g['count']), key=lambda g: g['sequence'])
+        positive_total = sum(max(group['amount'], 0.0) for group in group_list)
+        for group in group_list:
+            group['percent'] = round(max(group['amount'], 0.0) * 100 / positive_total, 1) if positive_total else 0.0
+        treasury = {
+            'total': total,
+            'pending_total': sum(row['pending'] for row in rows),
+            'pending_action': open_model(
+                'Encaissements PDV des sessions non clôturées', 'pos.payment', pending_domain, pending_context,
+            ),
+            'groups': group_list,
+            'as_of': today.strftime('%d/%m/%Y'),
+            'updated_at': fields.Datetime.context_timestamp(self, fields.Datetime.now()).strftime('%H:%M'),
+        }
+        return treasury, rows
+
     @api.model
     def get_executive_board(self, filters=None):
         filters = filters or {}
@@ -1077,48 +1191,7 @@ class PrimetechDashboard(models.AbstractModel):
             actions['hr'] = actions['finance']
 
         receivable_kpis = self._get_partner_balance_kpis(open_model, filters)
-        bank_period_filters = dict(filters, period=filters.get('period', 'month'))
-        banks = []
-        for journal in self.env['account.journal'].search([('type', 'in', ('bank', 'cash'))]):
-            journal_line_domain = [('journal_id', '=', journal.id), ('parent_state', '=', 'posted')] + self._get_date_domain(bank_period_filters, 'date')
-            if journal.default_account_id:
-                journal_line_domain.append(('account_id', '=', journal.default_account_id.id))
-            journal_lines = self.env['account.move.line'].search(journal_line_domain)
-            balance = sum(journal_lines.mapped('balance'))
-            if balance <= 0:
-                continue
-            banks.append({
-                'id': journal.id,
-                'name': journal.display_name,
-                'category': self._categorize_journal(journal),
-                'balance': balance,
-                'action': open_model(journal.display_name, 'account.move.line', journal_line_domain),
-            })
-        if 'pos.payment' in self.env.registry:
-            pos_payment_domain = [
-                ('pos_order_id.state', 'in', ('paid', 'done', 'invoiced')),
-            ] + self._get_date_domain(bank_period_filters, 'payment_date')
-            for group in self.env['pos.payment'].read_group(
-                pos_payment_domain,
-                ['amount:sum'],
-                ['payment_method_id'],
-                lazy=False,
-            ):
-                payment_method = group.get('payment_method_id')
-                if not payment_method:
-                    continue
-                method_id, method_name = payment_method
-                payment_total = group.get('amount', 0.0)
-                if payment_total <= 0:
-                    continue
-                method_domain = pos_payment_domain + [('payment_method_id', '=', method_id)]
-                banks.append({
-                    'id': f'pos-payment-{method_id}',
-                    'name': f'PDV — {method_name}',
-                    'category': 'Point de vente',
-                    'balance': payment_total,
-                    'action': open_model(f'Paiements PDV — {method_name}', 'pos.payment', method_domain),
-                })
+        treasury, banks = self._get_treasury_position(open_model)
         billing_period = self._period_filter_value(filters, 'billing_period', filters.get('period', 'month'))
         billing_filters = self._scoped_period_filters(filters, 'billing_period', filters.get('period', 'month'))
         invoice_domain_all = [('move_type', '=', 'out_invoice'), ('state', '=', 'posted')] + self._get_date_domain(billing_filters, 'invoice_date')
@@ -1721,6 +1794,7 @@ class PrimetechDashboard(models.AbstractModel):
             'performance_period_label': period_label,
             'cash': cash_lines,
             'banks': banks,
+            'treasury': treasury,
             'billing': billing,
             'categories': categories_payload,
             'current_user': {'name': self.env.user.name, 'status': 'En ligne'},

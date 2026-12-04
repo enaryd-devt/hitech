@@ -27,6 +27,11 @@
             <xpath expr="//header/button[@name='action_print_pdf']" position="attributes">
                 <attribute name="invisible">1</attribute>
             </xpath>
+            <!-- Odoo 18 has a second native Print button, shown once the
+                 invoice PDF has been generated or sent: hide it too. -->
+            <xpath expr="(//header/button[@name='action_print_pdf'])[2]" position="attributes">
+                <attribute name="invisible">1</attribute>
+            </xpath>
             <xpath expr="//header/button[@name='action_print_pdf'][1]" position="before">
                 <button name="action_print_primetech_customer_invoice" type="object"
                         string="Imprimer la proforma" icon="fa-print"

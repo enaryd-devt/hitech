@@ -1,0 +1,61 @@
+// Bandeau « Tableau de bord » du tableau de bord exécutif :
+// compact et figé en haut de la zone de défilement.
+
+.pt-exec-board.pt-exec-board {
+    padding-top: 0 !important;
+
+    > .pt-eb-header {
+        align-items: center !important;
+        background: #f8fbff; // même fond que le tableau de bord
+        border-bottom: 1px solid #dfe8f5;
+        box-shadow: 0 6px 12px -10px rgba(15, 27, 51, .35);
+        flex-direction: row !important;
+        flex-wrap: wrap;
+        gap: .4rem .75rem;
+        margin: 0 0 .6rem !important;
+        min-height: 0;
+        padding: .4rem 0 !important;
+        position: sticky;
+        top: 0;
+        z-index: 30;
+
+        .pt-eb-title h1 {
+            font-size: 1.15rem !important;
+            line-height: 1.2 !important;
+            margin: 0;
+        }
+
+        .pt-eb-top-controls {
+            align-items: center !important;
+            flex-wrap: wrap;
+            gap: .35rem !important;
+            justify-content: flex-end;
+            margin-left: auto;
+        }
+
+        .pt-eb-top-controls > button,
+        .pt-eb-top-controls .pt-eb-filter-select,
+        .pt-eb-custom-dates input {
+            border-radius: 6px !important;
+            font-size: .68rem !important;
+            line-height: 1.2 !important;
+            min-height: 1.6rem !important;
+            padding: .2rem .5rem !important;
+        }
+
+        .pt-eb-top-controls .pt-eb-filter-select {
+            min-width: 7.5rem !important;
+            padding-right: 1.6rem !important;
+        }
+
+        .pt-eb-global-period,
+        .pt-eb-custom-dates {
+            gap: .35rem !important;
+        }
+
+        .pt-eb-custom-dates label {
+            font-size: .68rem;
+            gap: .25rem;
+        }
+    }
+}

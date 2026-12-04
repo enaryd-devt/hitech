@@ -2,10 +2,46 @@
 <odoo>
     <!-- Use Odoo's external layout so the company header and footer are printed on every page. -->
     <template id="report_saledetails_use_external_layout" inherit_id="point_of_sale.report_saledetails">
+        <!-- One sheet (page) per point of sale: two POS are never merged. -->
         <xpath expr="//t[@t-call='web.basic_layout']" position="replace">
-            <t t-set="o" t-value="env['pos.session'].browse(session_ids or [])[:1]"/>
-            <t t-call="web.external_layout">
-                <t t-call="point_of_sale.pos_session_sales_details"/>
+            <t t-foreach="primetech_sections" t-as="section">
+                <t t-set="o" t-value="section['primetech_layout_record']"/>
+                <t t-call="web.external_layout">
+                    <t t-call="point_of_sale.pos_session_sales_details">
+                        <t t-set="opening_note" t-value="section.get('opening_note')"/>
+                        <t t-set="closing_note" t-value="section.get('closing_note')"/>
+                        <t t-set="state" t-value="section.get('state')"/>
+                        <t t-set="currency" t-value="section.get('currency')"/>
+                        <t t-set="nbr_orders" t-value="section.get('nbr_orders')"/>
+                        <t t-set="date_start" t-value="section.get('date_start')"/>
+                        <t t-set="date_stop" t-value="section.get('date_stop')"/>
+                        <t t-set="session_name" t-value="section.get('session_name')"/>
+                        <t t-set="config_names" t-value="section.get('config_names')"/>
+                        <t t-set="payments" t-value="section.get('payments')"/>
+                        <t t-set="company_name" t-value="section.get('company_name')"/>
+                        <t t-set="taxes" t-value="section.get('taxes')"/>
+                        <t t-set="taxes_info" t-value="section.get('taxes_info')"/>
+                        <t t-set="products" t-value="section.get('products')"/>
+                        <t t-set="products_info" t-value="section.get('products_info')"/>
+                        <t t-set="refund_taxes" t-value="section.get('refund_taxes')"/>
+                        <t t-set="refund_taxes_info" t-value="section.get('refund_taxes_info')"/>
+                        <t t-set="refund_info" t-value="section.get('refund_info')"/>
+                        <t t-set="refund_products" t-value="section.get('refund_products')"/>
+                        <t t-set="discount_number" t-value="section.get('discount_number')"/>
+                        <t t-set="discount_amount" t-value="section.get('discount_amount')"/>
+                        <t t-set="invoiceList" t-value="section.get('invoiceList')"/>
+                        <t t-set="invoiceTotal" t-value="section.get('invoiceTotal')"/>
+                        <t t-set="total_paid" t-value="section.get('total_paid')"/>
+                        <t t-set="payments_per_method" t-value="section.get('payments_per_method')"/>
+                        <t t-set="show_payment_per_method" t-value="section.get('show_payment_per_method')"/>
+                        <t t-set="primetech_pos_warehouse_name" t-value="section.get('primetech_pos_warehouse_name')"/>
+                        <t t-set="primetech_pos_name" t-value="section.get('primetech_pos_name')"/>
+                        <t t-set="primetech_cashier_name" t-value="section.get('primetech_cashier_name')"/>
+                        <t t-set="primetech_seller_names" t-value="section.get('primetech_seller_names')"/>
+                        <t t-set="primetech_financial" t-value="section.get('primetech_financial')"/>
+                        <t t-set="primetech_credit_sales" t-value="section.get('primetech_credit_sales')"/>
+                    </t>
+                </t>
             </t>
         </xpath>
     </template>
@@ -85,6 +121,119 @@
             </div>
         </xpath>
 
+        <xpath expr="//div[@id='payments']" position="after">
+            <div t-if="primetech_financial" id="primetech_financial" class="pt-pos-fin">
+                <style type="text/css">
+                    .pt-pos-fin { font-size: 9pt; color: #17365d; margin-top: 14px; }
+                    .pt-pos-fin__title { background: #0b5394; color: #fff; font-weight: 700; margin: 10px 0 6px; padding: 7px 10px; }
+                    .pt-pos-fin__subtitle { color: #0b5394; font-weight: 700; margin: 10px 0 4px; }
+                    .pt-pos-fin table { border-collapse: collapse; width: 100%; margin-bottom: 6px; }
+                    .pt-pos-fin th { background: #dceaf8; border: 1px solid #aac5df; font-size: 8pt; padding: 5px 6px; }
+                    .pt-pos-fin td { border: 1px solid #c7d9eb; padding: 4px 6px; }
+                    .pt-pos-fin .num { text-align: right; white-space: nowrap; }
+                    .pt-pos-fin .in { color: #1e7b34; }
+                    .pt-pos-fin .out { color: #b3261e; }
+                    .pt-pos-fin .total td { background: #e2f0d9; font-weight: 700; }
+                    .pt-pos-fin .credit td { background: #fff7e6; }
+                    .pt-pos-fin__empty { color: #5b6f85; font-style: italic; margin: 2px 0 8px; }
+                </style>
+                <div class="pt-pos-fin__title">MOUVEMENTS FINANCIERS</div>
+
+                <div class="pt-pos-fin__subtitle">Encaissements par moyen de paiement</div>
+                <table t-if="primetech_financial['methods']">
+                    <thead><tr><th>Moyen de paiement</th><th class="num">Montant</th></tr></thead>
+                    <tbody>
+                        <tr t-foreach="primetech_financial['methods']" t-as="method" t-att-class="method['is_credit'] and 'credit' or ''">
+                            <td><span t-out="method['name']"/><t t-if="method['is_credit']"> (vente à crédit)</t></td>
+                            <td class="num"><t t-call="primetech_pos_hitech_theme.pos_report_amount"><t t-set="amount" t-value="method['amount']"/></t></td>
+                        </tr>
+                        <tr class="total">
+                            <td>Total des ventes</td>
+                            <td class="num"><t t-call="primetech_pos_hitech_theme.pos_report_amount"><t t-set="amount" t-value="primetech_financial['methods_total']"/></t></td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div t-else="" class="pt-pos-fin__empty">Aucun encaissement.</div>
+
+                <div class="pt-pos-fin__subtitle">Entrées et sorties de caisse</div>
+                <table t-if="primetech_financial['moves']">
+                    <thead><tr>
+                        <th>Date</th><th>Libellé</th><th>Journal</th>
+                        <th t-if="primetech_financial['several_sessions']">Session</th>
+                        <th class="num">Entrée</th><th class="num">Sortie</th>
+                    </tr></thead>
+                    <tbody>
+                        <tr t-foreach="primetech_financial['moves']" t-as="move">
+                            <td style="white-space: nowrap;"><span t-out="move['date']" t-options="{'widget': 'date'}"/></td>
+                            <td><span t-out="move['label']"/></td>
+                            <td><span t-out="move['journal']"/></td>
+                            <td t-if="primetech_financial['several_sessions']"><span t-out="move['session']"/></td>
+                            <td class="num in"><t t-if="move['amount_in']" t-call="primetech_pos_hitech_theme.pos_report_amount"><t t-set="amount" t-value="move['amount_in']"/></t></td>
+                            <td class="num out"><t t-if="move['amount_out']" t-call="primetech_pos_hitech_theme.pos_report_amount"><t t-set="amount" t-value="move['amount_out']"/></t></td>
+                        </tr>
+                        <tr class="total">
+                            <td t-att-colspan="primetech_financial['several_sessions'] and 4 or 3">
+                                Total (solde net : <t t-call="primetech_pos_hitech_theme.pos_report_amount"><t t-set="amount" t-value="primetech_financial['net']"/></t>)
+                            </td>
+                            <td class="num"><t t-call="primetech_pos_hitech_theme.pos_report_amount"><t t-set="amount" t-value="primetech_financial['total_in']"/></t></td>
+                            <td class="num"><t t-call="primetech_pos_hitech_theme.pos_report_amount"><t t-set="amount" t-value="primetech_financial['total_out']"/></t></td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div t-else="" class="pt-pos-fin__empty">Aucune entrée ni sortie de caisse.</div>
+
+                <t t-if="primetech_financial['cash_controls']">
+                    <div class="pt-pos-fin__subtitle">Contrôle de caisse</div>
+                    <table>
+                        <thead><tr>
+                            <th>Session</th><th>Journal de caisse</th><th class="num">Ouverture</th>
+                            <th class="num">Théorique</th><th class="num">Compté</th><th class="num">Écart</th>
+                        </tr></thead>
+                        <tbody>
+                            <tr t-foreach="primetech_financial['cash_controls']" t-as="control">
+                                <td><span t-out="control['session']"/></td>
+                                <td><span t-out="control['journal']"/></td>
+                                <td class="num"><t t-call="primetech_pos_hitech_theme.pos_report_amount"><t t-set="amount" t-value="control['opening']"/></t></td>
+                                <td class="num"><t t-call="primetech_pos_hitech_theme.pos_report_amount"><t t-set="amount" t-value="control['expected']"/></t></td>
+                                <td class="num">
+                                    <t t-if="control['closed']" t-call="primetech_pos_hitech_theme.pos_report_amount"><t t-set="amount" t-value="control['counted']"/></t>
+                                    <t t-else="">-</t>
+                                </td>
+                                <td t-att-class="'num ' + (control['difference'] &lt; 0 and 'out' or 'in')">
+                                    <t t-if="control['closed']" t-call="primetech_pos_hitech_theme.pos_report_amount"><t t-set="amount" t-value="control['difference']"/></t>
+                                    <t t-else="">-</t>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </t>
+            </div>
+
+            <div t-if="primetech_credit_sales" id="primetech_credit_sales" class="pt-pos-fin">
+                <div class="pt-pos-fin__title">VENTES À CRÉDIT</div>
+                <table t-if="primetech_credit_sales['lines']">
+                    <thead><tr>
+                        <th>Commande</th><th>Date</th><th>Client</th><th>Facture</th><th>État</th><th class="num">Montant à crédit</th>
+                    </tr></thead>
+                    <tbody>
+                        <tr t-foreach="primetech_credit_sales['lines']" t-as="sale">
+                            <td><span t-out="sale['order']"/></td>
+                            <td style="white-space: nowrap;"><span t-out="sale['date']" t-options="{'widget': 'date'}"/></td>
+                            <td><span t-out="sale['partner'] or '-'"/></td>
+                            <td><span t-out="sale['invoice'] or '-'"/></td>
+                            <td><span t-out="sale['invoice_state'] or '-'"/></td>
+                            <td class="num"><t t-call="primetech_pos_hitech_theme.pos_report_amount"><t t-set="amount" t-value="sale['amount']"/></t></td>
+                        </tr>
+                        <tr class="total">
+                            <td colspan="5">Total des ventes à crédit (<t t-out="len(primetech_credit_sales['lines'])"/>)</td>
+                            <td class="num"><t t-call="primetech_pos_hitech_theme.pos_report_amount"><t t-set="amount" t-value="primetech_credit_sales['total']"/></t></td>
+                        </tr>
+                    </tbody>
+                </table>
+                <div t-else="" class="pt-pos-fin__empty">Aucune vente à crédit.</div>
+            </div>
+        </xpath>
+
         <xpath expr="//div[@id='end_report']" position="before">
             <div class="pt-pos-signatures" style="margin-top: 28px; page-break-inside: avoid;">
                 <style type="text/css">
@@ -100,5 +249,10 @@
                 </tr></table>
             </div>
         </xpath>
+    </template>
+    <!-- Amount with the report currency (same layout as the standard report). -->
+    <template id="pos_report_amount">
+        <t t-if="currency['position']"><span t-out="amount or 0.0" t-options="{'widget': 'float', 'precision': currency['precision']}"/> <span t-out="currency['symbol']"/></t>
+        <t t-else=""><span t-out="currency['symbol']"/> <span t-out="amount or 0.0" t-options="{'widget': 'float', 'precision': currency['precision']}"/></t>
     </template>
 </odoo>

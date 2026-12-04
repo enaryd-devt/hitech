@@ -18,6 +18,7 @@ class BiometricSyncLog(models.Model):
         ('download', 'Téléchargement des pointages'),
         ('users_import', 'Import des utilisateurs'),
         ('users_push', 'Envoi des utilisateurs'),
+        ('fingerprints', 'Lecture des empreintes'),
         ('info', 'Lecture des informations'),
         ('time', "Réglage de l'heure"),
         ('clear', 'Vidage de la mémoire'),

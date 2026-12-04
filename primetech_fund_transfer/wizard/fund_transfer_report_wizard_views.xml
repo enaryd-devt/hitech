@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_primetech_fund_transfer_report_wizard_form" model="ir.ui.view">
+        <field name="name">primetech.fund.transfer.report.wizard.form</field>
+        <field name="model">primetech.fund.transfer.report.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Rapport des transferts de fonds">
+                <group>
+                    <group>
+                        <field name="date_from"/>
+                        <field name="date_to"/>
+                    </group>
+                    <group>
+                        <field name="journal_ids" widget="many2many_tags" options="{'no_create': True}"
+                               placeholder="Tous les journaux"/>
+                        <field name="include_cancelled"/>
+                        <field name="company_id" invisible="1"/>
+                    </group>
+                </group>
+                <footer>
+                    <button name="action_print_pdf" type="object" string="Imprimer le rapport" class="btn-primary" icon="fa-print"/>
+                    <button name="action_open_list" type="object" string="Consulter à l'écran" class="btn-secondary" icon="fa-list"/>
+                    <button string="Fermer" special="cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_primetech_fund_transfer_report_wizard" model="ir.actions.act_window">
+        <field name="name">Rapport des transferts</field>
+        <field name="res_model">primetech.fund.transfer.report.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

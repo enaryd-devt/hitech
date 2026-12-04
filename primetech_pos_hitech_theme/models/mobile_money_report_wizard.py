@@ -66,6 +66,9 @@ class PrimetechMobileMoneyReportWizard(models.TransientModel):
             "deposits": deposits,
             "withdrawals": withdrawals,
             "net": sum(transactions.mapped("amount")),
+            # The web client drops the record ids when a report is called
+            # with data: keep the filtered selection in the payload.
+            "transaction_ids": transactions.ids,
         })
 
     def _raise_invalid_dates(self):
